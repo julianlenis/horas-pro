@@ -25,7 +25,15 @@ dialog{background:#1e293b;color:#e2e8f0;border:0;border-radius:16px;width:90%;ma
 #print{display:none}
 @media print{body{background:#fff;color:#000;padding:0}main,dialog{display:none!important}#print{display:block;font-family:-apple-system,system-ui,sans-serif;padding:10mm}
 #print table{font-size:11pt}#print td,#print th{border-bottom:1px solid #999;color:#000}#print h1{font-size:18pt}#print .brk{font-size:9pt;white-space:nowrap}#print small{font-size:8pt}@page{size:A4;margin:10mm}}
-.brow{display:flex;gap:4px;align-items:center;margin:4px 0;padding:3px;border-radius:8px}.brow input{flex:1;min-width:0;margin:0;padding:6px 2px;font-size:15px}.brow input::-webkit-calendar-picker-indicator{display:none}.brow .bt{width:22px}.brow .bd{width:52px;font-size:12px;text-align:right;color:#cbd5e1}.brow button{width:auto;padding:6px 8px;margin:0}.brow.bad{background:#fee2e2;outline:2px solid #dc2626}.badd{display:flex;gap:6px;margin:4px 0}.badd button{flex:1;padding:6px;font-size:13px;margin:0}
+.brow{display:flex;gap:4px;align-items:center;margin:4px 0;padding:3px;border-radius:8px}.brow input{flex:1;min-width:0;margin:0;padding:6px 2px;font-size:15px}.brow input::-webkit-calendar-picker-indicator{display:none}.brow .bt{width:22px}.brow .bd{width:52px;font-size:12px;text-align:right;color:#cbd5e1}.brow button{width:auto;padding:6px 8px;margin:0}.brow.bad{background:#fee2e2;outline:2px solid #dc2626}.badd{display:flex;gap:6px;margin:4px 0} .badd button{flex:1;padding:6px;font-size:13px;margin:0}
+
+#toast{position:fixed;left:12px;right:12px;top:max(12px,env(safe-area-inset-top));z-index:200;display:none;background:#1e293b;border:1px solid #475569;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px #0008;font-size:15px;line-height:1.4}
+#toast.show{display:block;pointer-events:auto}#toast.err{border-color:#dc2626;background:#3f1d1d}
+#toast .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#toast a,#toast button.link{color:#93c5fd;font-weight:700;background:0;border:0;padding:0;font-size:15px;cursor:pointer}
+#pdfFall{display:none;position:fixed;inset:0;z-index:180;background:#fff;color:#111;overflow:auto;padding:12px 12px 80px;font-family:-apple-system,system-ui,sans-serif}
+#pdfFall.show{display:block}#pdfFall .bar{position:sticky;top:0;background:#fff;display:flex;gap:8px;padding:8px 0 12px;z-index:1}
+#pdfFall .bar button{flex:1}#pdfFall h1{font-size:18px;color:#111}#pdfFall table{font-size:12px;width:100%;border-collapse:collapse}#pdfFall td,#pdfFall th{border-bottom:1px solid #999;color:#111;padding:5px 3px;text-align:left;vertical-align:top}#pdfFall .brk{font-size:11px;white-space:normal}
 </style></head><body><main>
 <h1>⏱️ Horas Pro <span style="font-size:13px;font-weight:600;color:#94a3b8">by Julián Lenis</span></h1>
 <div class="card">
@@ -58,7 +66,7 @@ dialog{background:#1e293b;color:#e2e8f0;border:0;border-radius:16px;width:90%;ma
 <h2>Resumen mensual</h2>
 <div class="card"><div class="row" style="align-items:end"><div><label>Mes (usa los filtros de operario/empresa)</label><input id="pMonth" type="month"></div>
 <button class="btn small" id="bPdf" style="background:#7c3aed;flex:0 0 auto">📄 Resumen mensual PDF</button></div></div>
-<p class="muted" style="text-align:center">Datos guardados solo en este dispositivo.<br>Hecho por Julián Lenis · © 2026</p>
+<p class="muted" style="text-align:center">Datos guardados solo en este dispositivo.<br>Hecho por Julián Lenis · © 2026 · v12</p>
 </main>
 <dialog id="dlgX"><form method="dialog" id="fX"><h3 style="margin-top:0">Corregir horas del turno actual</h3>
  <label>Inicio del turno</label><input id="xS" type="datetime-local">
@@ -73,4 +81,6 @@ dialog{background:#1e293b;color:#e2e8f0;border:0;border-radius:16px;width:90%;ma
  <div class="row" style="margin-top:14px"><button class="btn small" value="del" style="background:#dc2626">Borrar</button><button class="btn small" value="cancel">Cancelar</button><button class="btn small" value="ok" style="background:#16a34a">Guardar</button></div>
 </form></dialog>
 <section id="print"></section>
-<script src="calc.js?v=10"></script><script src="app.js?v=10"></script></body></html>
+<div id="toast" role="status"></div>
+<div id="pdfFall" hidden><div class="bar"><button class="btn small" id="pdfFallClose">Cerrar</button><button class="btn small" id="pdfFallShare" style="background:#7c3aed">Compartir o guardar PDF</button></div><div id="pdfFallBody"></div></div>
+<script src="calc.js?v=12"></script><script src="pdf.js?v=12"></script><script src="app.js?v=12"></script></body></html>

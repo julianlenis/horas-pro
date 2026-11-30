@@ -59,22 +59,88 @@ setInterval(tick,1000);document.addEventListener('visibilitychange',()=>{if(!doc
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 $('pMonth').value=Calc.dayKey(Date.now()).slice(0,7);
-function buildPrint(){const mo=$('pMonth').value,fw=$('fW').value,fc=$('fC').value;
+function monthlySummary(){
+ const mo=$('pMonth').value,fw=$('fW').value,fc=$('fC').value;
  const f=shifts.filter(s=>s.end&&Calc.dayKey(s.start).slice(0,7)===mo&&(!fw||s.worker===fw)&&(!fc||s.company===fc));
- const ds=Calc.days(f,cfg).slice().reverse();let W=0,O=0,P=0;
- let N=0,BA=0,BC=0;const bt=b=>b.type==='comida'?'comida':'almuerzo';
- const bcell=(d,t)=>{const L=d.shifts.flatMap(s=>s.breaks.filter(b=>b.end&&bt(b)===t));if(!L.length)return ['—',0];const h=L.reduce((a,b)=>a+(b.end-b.start),0)/36e5;
-  return [L.map(b=>tm(b.start)+'–'+tm(b.end)).join('<br>')+'<br><small>('+hm(h)+')</small>',h];};
- const one=fw&&fc,oc=d=>one?'':'<td>'+esc(d.worker)+'</td><td>'+esc(d.company)+'</td>';
- const rows=ds.map(d=>{const ca=bcell(d,'almuerzo'),cc=bcell(d,'comida'),nh=d.worked-d.ot;N+=nh;O+=d.ot;BA+=ca[1];BC+=cc[1];W+=d.worked;P+=d.pay;
+ const ds=Calc.days(f,cfg).slice().reverse();let W=0,O=0,P=0,N=0,BA=0,BC=0;
+ const bt=b=>b.type==='comida'?'comida':'almuerzo';
+ const binfo=(d,t)=>{const L=d.shifts.flatMap(s=>(s.breaks||[]).filter(b=>b.end&&bt(b)===t));if(!L.length)return {lines:['—'],h:0,html:'—'};
+  const h=L.reduce((a,b)=>a+(b.end-b.start),0)/36e5;const lines=L.map(b=>tm(b.start)+'–'+tm(b.end)).concat(['('+hm(h)+')']);
+  return {lines,h,html:L.map(b=>tm(b.start)+'–'+tm(b.end)).join('<br>')+'<br><small>('+hm(h)+')</small>'};};
+ const one=!!(fw&&fc),rows=[];
+ ds.forEach(d=>{const ca=binfo(d,'almuerzo'),cc=binfo(d,'comida'),nh=d.worked-d.ot;N+=nh;O+=d.ot;BA+=ca.h;BC+=cc.h;W+=d.worked;P+=d.pay;
   const first=d.shifts.reduce((a,s)=>s.start<a.start?s:a),last=d.shifts.reduce((a,s)=>s.end>a.end?s:a);
-  return '<tr><td>'+new Date(d.day+'T12:00').toLocaleDateString('es-ES')+'</td>'+oc(d)+'<td>'+tm(first.start)+'</td><td>'+tm(last.end)+(Calc.dayKey(last.end)!==d.day?' (+1)':'')+'</td><td>'+hm(nh)+'</td><td>'+hm(d.ot)+'</td><td class="brk">'+ca[0]+'</td><td class="brk">'+cc[0]+'</td><td>'+eur(d.pay)+'</td></tr>'}).join('');
- const ml=new Date(mo+'-15T12:00').toLocaleDateString('es-ES',{month:'long',year:'numeric'});
- $('print').innerHTML='<h1>Horas Pro by Julián Lenis · Resumen mensual</h1><p><b>Mes:</b> '+ml+'<br><b>Operario:</b> '+esc(fw||'Todos')+'<br><b>Empresa:</b> '+esc(fc||'Todas')+'<br><b>Jornada normal:</b> '+cfg.normal+' h/día · <b>Precio extra:</b> '+eur(Calc.otRate(cfg))+'/h</p>'+
- '<table><tr><th>Fecha</th>'+(one?'':'<th>Operario</th><th>Empresa</th>')+'<th>Inicio</th><th>Salida</th><th>Horas normales</th><th>Horas extras</th><th>Hora de almuerzo</th><th>Hora de comer</th><th>Importe extra</th></tr>'+(rows||'<tr><td colspan='+(one?8:10)+'>Sin turnos este mes</td></tr>')+
- '<tr><th colspan='+(one?3:5)+'>TOTAL MES (trabajado neto '+hm(W)+')</th><th>'+hm(N)+'</th><th>'+hm(O)+'</th><th>'+hm(BA)+'</th><th>'+hm(BC)+'</th><th>'+eur(P)+'</th></tr></table><p style="font-size:9pt">Generado el '+new Date().toLocaleString('es-ES')+' · Horas Pro by Julián Lenis · © 2026</p>';
- return {W,N,O,BA,BC,P};}
-$('bPdf').onclick=()=>{buildPrint();const t=document.title;document.title='Horas Pro by Julián Lenis - '+$('pMonth').value;window.print();document.title=t;};
+  rows.push({date:new Date(d.day+'T12:00').toLocaleDateString('es-ES'),worker:d.worker,company:d.company,start:tm(first.start),end:tm(last.end)+(Calc.dayKey(last.end)!==d.day?' (+1)':''),nh:hm(nh),ot:hm(d.ot),al:ca.lines,co:cc.lines,alHtml:ca.html,coHtml:cc.html,pay:eur(d.pay)});});
+ const ml=mo?new Date(mo+'-15T12:00').toLocaleDateString('es-ES',{month:'long',year:'numeric'}):'';
+ return {mo,ml,monthLabel:ml,fw,fc,one,rows,title:'Horas Pro by Julián Lenis · Resumen mensual',worker:fw||'Todos',company:fc||'Todas',normal:cfg.normal,otRate:eur(Calc.otRate(cfg)),totals:{worked:hm(W),nh:hm(N),ot:hm(O),al:hm(BA),co:hm(BC),pay:eur(P)},generated:'Generado el '+new Date().toLocaleString('es-ES')};}
+function buildPrint(sum){
+ sum=sum||monthlySummary();const one=sum.one,oc=r=>one?'':'<td>'+esc(r.worker)+'</td><td>'+esc(r.company)+'</td>';
+ const rows=sum.rows.map(r=>'<tr><td>'+esc(r.date)+'</td>'+oc(r)+'<td>'+esc(r.start)+'</td><td>'+esc(r.end)+'</td><td>'+esc(r.nh)+'</td><td>'+esc(r.ot)+'</td><td class="brk">'+r.alHtml+'</td><td class="brk">'+r.coHtml+'</td><td>'+esc(r.pay)+'</td></tr>').join('');
+ const html='<h1>'+esc(sum.title)+'</h1><p><b>Mes:</b> '+esc(sum.ml)+'<br><b>Operario:</b> '+esc(sum.worker)+'<br><b>Empresa:</b> '+esc(sum.company)+'<br><b>Jornada normal:</b> '+esc(String(sum.normal))+' h/día · <b>Precio extra:</b> '+esc(sum.otRate)+'/h</p>'+
+  '<table><tr><th>Fecha</th>'+(one?'':'<th>Operario</th><th>Empresa</th>')+'<th>Inicio</th><th>Salida</th><th>Horas normales</th><th>Horas extras</th><th>Hora de almuerzo</th><th>Hora de comer</th><th>Importe extra</th></tr>'+(rows||'<tr><td colspan='+(one?8:10)+'>Sin turnos este mes</td></tr>')+
+  '<tr><th colspan='+(one?3:5)+'>TOTAL MES (trabajado neto '+esc(sum.totals.worked)+')</th><th>'+esc(sum.totals.nh)+'</th><th>'+esc(sum.totals.ot)+'</th><th>'+esc(sum.totals.al)+'</th><th>'+esc(sum.totals.co)+'</th><th>'+esc(sum.totals.pay)+'</th></tr></table><p style="font-size:9pt">'+esc(sum.generated)+' · Horas Pro by Julián Lenis · © 2026</p>';
+ $('print').innerHTML=html;return html;}
+let pdfUrl=null,pdfName='',pdfBlob=null,toastTimer=0;
+function hideToast(){$('toast').className='';$('toast').innerHTML='';}
+function showToast(msg,opts){
+ opts=opts||{};const el=$('toast');el.className='show'+(opts.err?' err':'');
+ el.innerHTML='<div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1">'+esc(msg)+(opts.html||'')+'</div><button type="button" class="link" id="tClose" aria-label="Cerrar" style="font-size:20px;line-height:1">×</button></div>';
+ clearTimeout(toastTimer);const c=$('tClose');if(c)c.onclick=hideToast;if(opts.ms!==0)toastTimer=setTimeout(hideToast,opts.ms||8000);}
+function showFall(html){const f=$('pdfFall');$('pdfFallBody').innerHTML=html;f.hidden=false;f.classList.add('show');}
+function hideFall(){const f=$('pdfFall');f.classList.remove('show');f.hidden=true;}
+$('pdfFallClose').onclick=hideFall;
+function preferShare(){return window.matchMedia('(max-width:800px)').matches||window.matchMedia('(display-mode: standalone)').matches||!!navigator.standalone;}
+function revokePdf(){if(pdfUrl){try{URL.revokeObjectURL(pdfUrl);}catch(e){}}pdfUrl=null;}
+function toastActs(url,name){
+ return '<div class="acts"><a href="'+url+'" download="'+esc(name)+'" rel="noopener" target="_blank">Abrir o guardar el PDF</a><button type="button" class="link" id="tShare">Compartir</button><button type="button" class="link" id="tView">Ver en pantalla</button></div>';}
+function bindToastActs(){
+ const s=$('tShare');if(s)s.onclick=()=>deliverPdf(pdfBlob,pdfName,{forceShare:true});
+ const v=$('tView');if(v)v.onclick=()=>{showFall(buildPrint());};}
+async function deliverPdf(blob,name,opts){
+ opts=opts||{};
+ if(!blob)return {ok:false,err:'No se ha podido crear el PDF'};
+ const file=new File([blob],name,{type:'application/pdf'});
+ const can=opts.forceShare||preferShare();
+ if(can&&navigator.canShare){
+  try{
+   if(navigator.canShare({files:[file]})){
+    await navigator.share({files:[file],title:name,text:'Resumen mensual Horas Pro'});
+    return {ok:true,via:'share'};
+   }
+  }catch(e){if(e&&e.name==='AbortError')return {ok:true,via:'share-cancel'};}
+ }
+ revokePdf();pdfUrl=URL.createObjectURL(blob);
+ try{
+  const a=document.createElement('a');a.href=pdfUrl;a.download=name;a.rel='noopener';a.style.display='none';
+  document.body.appendChild(a);a.click();a.remove();
+  return {ok:true,via:'download',url:pdfUrl};
+ }catch(e){return {ok:false,err:e&&e.message||'No se ha podido guardar el PDF',url:pdfUrl};}
+}
+$('pdfFallShare').onclick=()=>{if(pdfBlob)deliverPdf(pdfBlob,pdfName,{forceShare:true});};
+$('bPdf').onclick=async ev=>{
+ ev&&ev.preventDefault();
+ hideToast();
+ const prev=$('bPdf').textContent;
+ try{
+  if(!$('pMonth').value){showToast('Elige un mes para el resumen.',{err:true});return;}
+  $('bPdf').textContent='Generando…';$('bPdf').disabled=true;
+  const sum=monthlySummary();
+  if(typeof HorasPdf==='undefined'||!HorasPdf.build)throw new Error('Falta el generador de PDF');
+  const bytes=HorasPdf.build(sum);
+  pdfBlob=new Blob([bytes],{type:'application/pdf'});
+  pdfName='Horas-Pro-resumen-'+(sum.mo||'mes')+'.pdf';
+  buildPrint(sum);
+  const r=await deliverPdf(pdfBlob,pdfName);
+  if(r.via==='share-cancel')return;
+  if(r.ok&&r.via==='share'){showToast('Resumen PDF compartido.',{ms:4000});return;}
+  if(r.ok){showToast('Resumen PDF listo. Si no se descarga, ábrelo o compártelo desde aquí.',{html:toastActs(r.url||pdfUrl,pdfName),ms:20000});bindToastActs();return;}
+  showFall(buildPrint(sum));
+  showToast('No se ha podido guardar el PDF. Puedes verlo en pantalla o intentarlo de nuevo.',{err:true,html:toastActs(r.url||pdfUrl,pdfName),ms:0});bindToastActs();
+ }catch(e){
+  try{buildPrint();showFall($('print').innerHTML);}catch(e2){}
+  showToast('No se ha podido generar el PDF. '+((e&&e.message)||'Error inesperado')+'. Puedes ver el resumen en pantalla.',{err:true,ms:0});
+ }finally{$('bPdf').textContent=prev;$('bPdf').disabled=false;}
+};
 
 
 const hhmm=ts=>{const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
