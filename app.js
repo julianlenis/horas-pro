@@ -35,7 +35,7 @@ function render(){
  $('hist').innerHTML=ds.length?ds.map(d=>'<div class="day"><div class="sh"><b>'+new Date(d.day+'T12:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short'})+' · '+esc(d.worker)+' · '+esc(d.company)+'</b></div>'+
   d.shifts.map(s=>{const br=Math.round(s.breaks.reduce((a,b)=>a+(b.end-b.start),0)/6e4);return '<div class="sh"><span>'+tm(s.start)+' → '+tm(s.end)+(new Date(s.end).getDate()!==new Date(s.start).getDate()?' (+1)':'')+(br?' · pausa '+br+'m':'')+'</span><button class="btn small edit" onclick="edit('+s.id+')">✏️ Editar</button></div>'}).join('')+
   '<div class="sh muted"><span>Trabajado '+hm(d.worked)+'</span><span class="ot">Extra '+hm(d.ot)+' · '+eur(d.pay)+'</span></div></div>').join(''):'<p class="muted">Aún no hay turnos.</p>';
- buttons();tick();}
+ buttons();tick();if(typeof renderMonth==='function')renderMonth();}
 $('fW').onchange=$('fC').onchange=render;
 const toLocal=ts=>{const d=new Date(ts);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16);};
 let editing=null;
@@ -56,9 +56,30 @@ $('bCsv').onclick=()=>{const q=x=>'"'+String(x).replace(/"/g,'""')+'"',n=x=>x.to
  Calc.days(f,cfg).slice().reverse().forEach(d=>d.shifts.forEach((s,i)=>rows.push([s.worker,s.company,d.day,new Date(s.start).toLocaleString('es-ES'),new Date(s.end).toLocaleString('es-ES'),Math.round(s.breaks.reduce((a,b)=>a+(b.end-b.start),0)/6e4),n(Calc.hours(s)),i===d.shifts.length-1?n(d.ot):'',i===d.shifts.length-1?n(d.pay):''].map(q).join(';'))));
  const blob=new Blob(['\ufeff'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='horas-extra.csv';a.click();};
 setInterval(tick,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();});window.addEventListener('pageshow',render);render();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+function defaultMonth(){
+ const list=shifts||[];
+ if(!list.length)return Calc.dayKey(Date.now()).slice(0,7);
+ let latest=0;
+ for(const s of list){if(s.start)latest=Math.max(latest,s.start);if(s.end)latest=Math.max(latest,s.end);}
+ return latest?Calc.dayKey(latest).slice(0,7):Calc.dayKey(Date.now()).slice(0,7);
+}
+$('pMonth').value=defaultMonth();
+$('pMonth').addEventListener('change',()=>{renderMonth();});
 
-$('pMonth').value=Calc.dayKey(Date.now()).slice(0,7);
+function showSwBanner(){const b=$('swBanner');if(!b)return;b.classList.add('show');b.hidden=false;}
+if('serviceWorker' in navigator){
+ navigator.serviceWorker.register('sw.js').then(reg=>{
+  try{reg.update();}catch(e){}
+  setInterval(()=>{try{reg.update();}catch(e){}},30*60*1000);
+ }).catch(()=>{});
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{
+  if(window.__hpReloading)return;
+  window.__hpReloading=true;
+  showSwBanner();
+  setTimeout(()=>location.reload(),700);
+ });
+}
+
 function monthlySummary(){
  const mo=$('pMonth').value,fw=$('fW').value,fc=$('fC').value;
  const f=shifts.filter(s=>s.end&&Calc.dayKey(s.start).slice(0,7)===mo&&(!fw||s.worker===fw)&&(!fc||s.company===fc));
@@ -70,9 +91,25 @@ function monthlySummary(){
  const one=!!(fw&&fc),rows=[];
  ds.forEach(d=>{const ca=binfo(d,'almuerzo'),cc=binfo(d,'comida'),nh=d.worked-d.ot;N+=nh;O+=d.ot;BA+=ca.h;BC+=cc.h;W+=d.worked;P+=d.pay;
   const first=d.shifts.reduce((a,s)=>s.start<a.start?s:a),last=d.shifts.reduce((a,s)=>s.end>a.end?s:a);
-  rows.push({date:new Date(d.day+'T12:00').toLocaleDateString('es-ES'),worker:d.worker,company:d.company,start:tm(first.start),end:tm(last.end)+(Calc.dayKey(last.end)!==d.day?' (+1)':''),nh:hm(nh),ot:hm(d.ot),al:ca.lines,co:cc.lines,alHtml:ca.html,coHtml:cc.html,pay:eur(d.pay)});});
+  rows.push({date:new Date(d.day+'T12:00').toLocaleDateString('es-ES'),worker:d.worker,company:d.company,start:tm(first.start),end:tm(last.end)+(Calc.dayKey(last.end)!==d.day?' (+1)':''),nh:hm(nh),ot:hm(d.ot),worked:hm(d.worked),al:ca.lines,co:cc.lines,alHtml:ca.html,coHtml:cc.html,pay:eur(d.pay)});});
  const ml=mo?new Date(mo+'-15T12:00').toLocaleDateString('es-ES',{month:'long',year:'numeric'}):'';
  return {mo,ml,monthLabel:ml,fw,fc,one,rows,title:'Horas Pro by Julián Lenis · Resumen mensual',worker:fw||'Todos',company:fc||'Todas',normal:cfg.normal,otRate:eur(Calc.otRate(cfg)),totals:{worked:hm(W),nh:hm(N),ot:hm(O),al:hm(BA),co:hm(BC),pay:eur(P)},generated:'Generado el '+new Date().toLocaleString('es-ES')};}
+function renderMonth(){
+ if(!$('monthView'))return;
+ const sum=monthlySummary(),ml=sum.monthLabel||'este mes';
+ const empty=!sum.rows.length;
+ $('bPdf').disabled=$('bShare').disabled=empty;
+ if(empty){
+  $('monthView').innerHTML='<h3>Resumen del mes</h3><p class="empty">No hay fichajes en '+esc(ml)+'; cambia de mes.</p>';
+  return sum;
+ }
+ const one=sum.one,oc=r=>one?'':'<td>'+esc(r.worker)+'</td><td>'+esc(r.company)+'</td>';
+ const head='<tr><th>Fecha</th>'+(one?'':'<th>Operario</th><th>Empresa</th>')+'<th>Inicio</th><th>Salida</th><th>Horas</th><th>Extra</th><th>Importe</th></tr>';
+ const body=sum.rows.map(r=>'<tr><td>'+esc(r.date)+'</td>'+oc(r)+'<td>'+esc(r.start)+'</td><td>'+esc(r.end)+'</td><td>'+esc(r.worked)+'</td><td class="ot">'+esc(r.ot)+'</td><td>'+esc(r.pay)+'</td></tr>').join('');
+ const tot='<tr class="tot"><th colspan="'+(one?3:5)+'">TOTAL</th><th>'+esc(sum.totals.worked)+'</th><th class="ot">'+esc(sum.totals.ot)+'</th><th>'+esc(sum.totals.pay)+'</th></tr>';
+ $('monthView').innerHTML='<h3>Resumen del mes</h3><p class="muted">'+esc(ml)+(sum.one?' · '+esc(sum.worker)+' · '+esc(sum.company):'')+'</p><div class="wrap"><table>'+head+body+tot+'</table></div>';
+ return sum;
+}
 function buildPrint(sum){
  sum=sum||monthlySummary();const one=sum.one,oc=r=>one?'':'<td>'+esc(r.worker)+'</td><td>'+esc(r.company)+'</td>';
  const rows=sum.rows.map(r=>'<tr><td>'+esc(r.date)+'</td>'+oc(r)+'<td>'+esc(r.start)+'</td><td>'+esc(r.end)+'</td><td>'+esc(r.nh)+'</td><td>'+esc(r.ot)+'</td><td class="brk">'+r.alHtml+'</td><td class="brk">'+r.coHtml+'</td><td>'+esc(r.pay)+'</td></tr>').join('');
@@ -80,28 +117,42 @@ function buildPrint(sum){
   '<table><tr><th>Fecha</th>'+(one?'':'<th>Operario</th><th>Empresa</th>')+'<th>Inicio</th><th>Salida</th><th>Horas normales</th><th>Horas extras</th><th>Hora de almuerzo</th><th>Hora de comer</th><th>Importe extra</th></tr>'+(rows||'<tr><td colspan='+(one?8:10)+'>Sin turnos este mes</td></tr>')+
   '<tr><th colspan='+(one?3:5)+'>TOTAL MES (trabajado neto '+esc(sum.totals.worked)+')</th><th>'+esc(sum.totals.nh)+'</th><th>'+esc(sum.totals.ot)+'</th><th>'+esc(sum.totals.al)+'</th><th>'+esc(sum.totals.co)+'</th><th>'+esc(sum.totals.pay)+'</th></tr></table><p style="font-size:9pt">'+esc(sum.generated)+' · Horas Pro by Julián Lenis · © 2026</p>';
  $('print').innerHTML=html;return html;}
-let pdfUrl=null,pdfName='',pdfBlob=null,toastTimer=0;
+let pdfName='',pdfBlob=null,toastTimer=0;
 function hideToast(){$('toast').className='';$('toast').innerHTML='';}
 function showToast(msg,opts){
  opts=opts||{};const el=$('toast');el.className='show'+(opts.err?' err':'');
  el.innerHTML='<div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1">'+esc(msg)+(opts.html||'')+'</div><button type="button" class="link" id="tClose" aria-label="Cerrar" style="font-size:20px;line-height:1">×</button></div>';
  clearTimeout(toastTimer);const c=$('tClose');if(c)c.onclick=hideToast;if(opts.ms!==0)toastTimer=setTimeout(hideToast,opts.ms||8000);}
-function showFall(html){const f=$('pdfFall');$('pdfFallBody').innerHTML=html;f.hidden=false;f.classList.add('show');}
-function hideFall(){const f=$('pdfFall');f.classList.remove('show');f.hidden=true;}
-$('pdfFallClose').onclick=hideFall;
-function preferShare(){return window.matchMedia('(max-width:800px)').matches||window.matchMedia('(display-mode: standalone)').matches||!!navigator.standalone;}
-function revokePdf(){if(pdfUrl){try{URL.revokeObjectURL(pdfUrl);}catch(e){}}pdfUrl=null;}
-function toastActs(url,name){
- return '<div class="acts"><a href="'+url+'" download="'+esc(name)+'" rel="noopener" target="_blank">Abrir o guardar el PDF</a><button type="button" class="link" id="tShare">Compartir</button><button type="button" class="link" id="tView">Ver en pantalla</button></div>';}
-function bindToastActs(){
- const s=$('tShare');if(s)s.onclick=()=>deliverPdf(pdfBlob,pdfName,{forceShare:true});
- const v=$('tView');if(v)v.onclick=()=>{showFall(buildPrint());};}
-async function deliverPdf(blob,name,opts){
- opts=opts||{};
+function makePdf(sum){
+ sum=sum||monthlySummary();
+ if(typeof HorasPdf==='undefined'||!HorasPdf.build)throw new Error('Falta el generador de PDF');
+ const bytes=HorasPdf.build(sum);
+ pdfBlob=new Blob([bytes],{type:'application/pdf'});
+ pdfName='Horas-Pro-resumen-'+(sum.mo||'mes')+'.pdf';
+ return {blob:pdfBlob,name:pdfName,sum};
+}
+function dataUrlPdf(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(blob);});}
+async function downloadPdf(blob,name){
+ if(!blob)return {ok:false,err:'No se ha podido crear el PDF'};
+ if(navigator.msSaveOrOpenBlob){try{navigator.msSaveOrOpenBlob(blob,name);return {ok:true,via:'ms'};}catch(e){}}
+ const tryAnchor=href=>{
+  const a=document.createElement('a');a.href=href;a.download=name;a.rel='noopener';a.style.display='none';
+  document.body.appendChild(a);a.click();a.remove();
+ };
+ try{
+  const url=URL.createObjectURL(blob);
+  tryAnchor(url);
+  setTimeout(()=>{try{URL.revokeObjectURL(url);}catch(e){}},8000);
+  return {ok:true,via:'download'};
+ }catch(e){
+  try{const data=await dataUrlPdf(blob);tryAnchor(data);return {ok:true,via:'data'};}
+  catch(e2){return {ok:false,err:(e2&&e2.message)||(e&&e.message)||'No se ha podido guardar el PDF'};}
+ }
+}
+async function sharePdf(blob,name){
  if(!blob)return {ok:false,err:'No se ha podido crear el PDF'};
  const file=new File([blob],name,{type:'application/pdf'});
- const can=opts.forceShare||preferShare();
- if(can&&navigator.canShare){
+ if(navigator.canShare){
   try{
    if(navigator.canShare({files:[file]})){
     await navigator.share({files:[file],title:name,text:'Resumen mensual Horas Pro'});
@@ -109,40 +160,42 @@ async function deliverPdf(blob,name,opts){
    }
   }catch(e){if(e&&e.name==='AbortError')return {ok:true,via:'share-cancel'};}
  }
- revokePdf();pdfUrl=URL.createObjectURL(blob);
- try{
-  const a=document.createElement('a');a.href=pdfUrl;a.download=name;a.rel='noopener';a.style.display='none';
-  document.body.appendChild(a);a.click();a.remove();
-  return {ok:true,via:'download',url:pdfUrl};
- }catch(e){return {ok:false,err:e&&e.message||'No se ha podido guardar el PDF',url:pdfUrl};}
+ const d=await downloadPdf(blob,name);
+ if(d.ok)return {ok:true,via:'download-fallback'};
+ return {ok:false,err:d.err||'Este teléfono no puede compartir el archivo'};
 }
-$('pdfFallShare').onclick=()=>{if(pdfBlob)deliverPdf(pdfBlob,pdfName,{forceShare:true});};
+$('pdfFallClose').onclick=()=>{const f=$('pdfFall');f.classList.remove('show');f.hidden=true;};
 $('bPdf').onclick=async ev=>{
- ev&&ev.preventDefault();
- hideToast();
+ ev&&ev.preventDefault();hideToast();
+ const sum=renderMonth();
+ if(!sum||!sum.rows.length){showToast('No hay fichajes en '+(sum&&sum.monthLabel||'este mes')+'; cambia de mes.',{err:true});return;}
  const prev=$('bPdf').textContent;
  try{
-  if(!$('pMonth').value){showToast('Elige un mes para el resumen.',{err:true});return;}
   $('bPdf').textContent='Generando…';$('bPdf').disabled=true;
-  const sum=monthlySummary();
-  if(typeof HorasPdf==='undefined'||!HorasPdf.build)throw new Error('Falta el generador de PDF');
-  const bytes=HorasPdf.build(sum);
-  pdfBlob=new Blob([bytes],{type:'application/pdf'});
-  pdfName='Horas-Pro-resumen-'+(sum.mo||'mes')+'.pdf';
-  buildPrint(sum);
-  const r=await deliverPdf(pdfBlob,pdfName);
-  if(r.via==='share-cancel')return;
-  if(r.ok&&r.via==='share'){showToast('Resumen PDF compartido.',{ms:4000});return;}
-  if(r.ok){showToast('Resumen PDF listo. Si no se descarga, ábrelo o compártelo desde aquí.',{html:toastActs(r.url||pdfUrl,pdfName),ms:20000});bindToastActs();return;}
-  showFall(buildPrint(sum));
-  showToast('No se ha podido guardar el PDF. Puedes verlo en pantalla o intentarlo de nuevo.',{err:true,html:toastActs(r.url||pdfUrl,pdfName),ms:0});bindToastActs();
- }catch(e){
-  try{buildPrint();showFall($('print').innerHTML);}catch(e2){}
-  showToast('No se ha podido generar el PDF. '+((e&&e.message)||'Error inesperado')+'. Puedes ver el resumen en pantalla.',{err:true,ms:0});
- }finally{$('bPdf').textContent=prev;$('bPdf').disabled=false;}
+  const {blob,name}=makePdf(sum);
+  const r=await downloadPdf(blob,name);
+  if(r.ok)showToast('PDF listo. Si no se ha guardado, pulsa Compartir.',{ms:8000});
+  else showToast('No se ha podido descargar el PDF. '+ (r.err||'') +' Prueba Compartir.',{err:true,ms:0});
+ }catch(e){showToast('No se ha podido generar el PDF. '+((e&&e.message)||'Error inesperado'),{err:true,ms:0});}
+ finally{$('bPdf').textContent=prev;$('bPdf').disabled=false;}
 };
-
-
+$('bShare').onclick=async ev=>{
+ ev&&ev.preventDefault();hideToast();
+ const sum=renderMonth();
+ if(!sum||!sum.rows.length){showToast('No hay fichajes en '+(sum&&sum.monthLabel||'este mes')+'; cambia de mes.',{err:true});return;}
+ const prev=$('bShare').textContent;
+ try{
+  $('bShare').textContent='Preparando…';$('bShare').disabled=true;
+  const {blob,name}=makePdf(sum);
+  const r=await sharePdf(blob,name);
+  if(r.via==='share-cancel')return;
+  if(r.ok&&r.via==='share')showToast('Resumen PDF compartido.',{ms:4000});
+  else if(r.ok)showToast('No se pudo abrir Compartir; se ha intentado descargar el PDF.',{ms:8000});
+  else showToast('No se ha podido compartir el PDF. '+(r.err||''),{err:true,ms:0});
+ }catch(e){showToast('No se ha podido compartir el PDF. '+((e&&e.message)||'Error inesperado'),{err:true,ms:0});}
+ finally{$('bShare').textContent=prev;$('bShare').disabled=false;}
+};
+renderMonth();
 const hhmm=ts=>{const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
 // Break list editor: every break as a row (type, start, end, duration, delete)
 function brRow(cid,b){const d=document.createElement('div');d.className='brow';d.dataset.type=b.type||'almuerzo';
